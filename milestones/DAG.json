@@ -1,0 +1,33 @@
+{
+  "task": "emr-capacity-harbor-17040",
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Longitudinal timeline: keyset pagination, constant query count, composite indexes",
+      "depends_on": [],
+      "checkpoint_dir": "checkpoints/m1",
+      "checkpoint_script": "verify.sh"
+    },
+    {
+      "id": "M2",
+      "title": "Summary cache singleflight and invalidation; bounded batched lab ingestion with idempotency",
+      "depends_on": ["M1"],
+      "checkpoint_dir": "checkpoints/m2",
+      "checkpoint_script": "verify.sh"
+    },
+    {
+      "id": "M3",
+      "title": "CDS priority queue, admission rate limiting and class-aware load shedding",
+      "depends_on": ["M2"],
+      "checkpoint_dir": "checkpoints/m3",
+      "checkpoint_script": "verify.sh"
+    },
+    {
+      "id": "M4",
+      "title": "Aggregate analytics, HTTP API behaviour and live-infra contract",
+      "depends_on": ["M3"],
+      "checkpoint_dir": "checkpoints/m4",
+      "checkpoint_script": "verify.sh"
+    }
+  ]
+}

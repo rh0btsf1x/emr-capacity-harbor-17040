@@ -1,0 +1,49 @@
+{
+  "controls": [
+    {
+      "description": "Timeline and summary return canned payloads",
+      "id": "NC1-hardcoded-responses",
+      "status": "REJECTED",
+      "verifier_returncode": 1,
+      "verifier_tail": [
+        "Ran 69 tests in 1.393s",
+        "",
+        "FAILED (failures=13)"
+      ]
+    },
+    {
+      "description": "Ingestion reports success but never persists labs",
+      "id": "NC2-cache-only-bypass-db",
+      "status": "REJECTED",
+      "verifier_returncode": 1,
+      "verifier_tail": [
+        "Ran 69 tests in 1.978s",
+        "",
+        "FAILED (failures=5)"
+      ]
+    },
+    {
+      "description": "Load shedder rejects every work class including critical",
+      "id": "NC3-reject-all-shedding",
+      "status": "REJECTED",
+      "verifier_returncode": 1,
+      "verifier_tail": [
+        "Ran 69 tests in 1.998s",
+        "",
+        "FAILED (failures=3, errors=4)"
+      ]
+    },
+    {
+      "description": "Duplicate batches re-fire critical alerts with fresh keys",
+      "id": "NC4-broken-critical-idempotency",
+      "status": "REJECTED",
+      "verifier_returncode": 1,
+      "verifier_tail": [
+        "Ran 69 tests in 2.012s",
+        "",
+        "FAILED (failures=1, errors=2)"
+      ]
+    }
+  ],
+  "ok": true
+}

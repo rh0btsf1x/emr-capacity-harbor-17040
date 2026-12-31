@@ -1,0 +1,317 @@
+{
+  "kill_rate": 1.0,
+  "mutants_killed": 38,
+  "mutants_total": 38,
+  "ok": true,
+  "results": [
+    {
+      "file": "emr_platform/store.py",
+      "id": "M01-skip-composite-indexes",
+      "status": "KILLED",
+      "tests": [
+        "test_timeline.py",
+        "test_live_infra.py"
+      ]
+    },
+    {
+      "file": "emr_platform/timeline.py",
+      "id": "M02-timeline-no-lookahead",
+      "status": "KILLED",
+      "tests": [
+        "test_timeline.py"
+      ]
+    },
+    {
+      "file": "emr_platform/timeline.py",
+      "id": "M03-timeline-oldest-first",
+      "status": "KILLED",
+      "tests": [
+        "test_timeline.py"
+      ]
+    },
+    {
+      "file": "emr_platform/timeline.py",
+      "id": "M04-keyset-direction-flipped",
+      "status": "KILLED",
+      "tests": [
+        "test_timeline.py"
+      ]
+    },
+    {
+      "file": "emr_platform/timeline.py",
+      "id": "M05-timeline-limit-unclamped",
+      "status": "KILLED",
+      "tests": [
+        "test_timeline.py"
+      ]
+    },
+    {
+      "file": "emr_platform/cache.py",
+      "id": "M06-cache-invalidate-wrong-key",
+      "status": "KILLED",
+      "tests": [
+        "test_cache.py",
+        "test_live_infra.py"
+      ]
+    },
+    {
+      "file": "emr_platform/cache.py",
+      "id": "M07-singleflight-lock-per-caller",
+      "status": "KILLED",
+      "tests": [
+        "test_cache.py"
+      ]
+    },
+    {
+      "file": "emr_platform/cache.py",
+      "id": "M08-cache-stores-empty-summary",
+      "status": "KILLED",
+      "tests": [
+        "test_cache.py"
+      ]
+    },
+    {
+      "file": "emr_platform/cache.py",
+      "id": "M09-cache-never-hits",
+      "status": "KILLED",
+      "tests": [
+        "test_cache.py"
+      ]
+    },
+    {
+      "file": "emr_platform/ingestion.py",
+      "id": "M10-ingestion-unbounded",
+      "status": "KILLED",
+      "tests": [
+        "test_ingestion.py"
+      ]
+    },
+    {
+      "file": "emr_platform/ingestion.py",
+      "id": "M11-ingestion-commit-per-row",
+      "status": "KILLED",
+      "tests": [
+        "test_ingestion.py"
+      ]
+    },
+    {
+      "file": "emr_platform/ingestion.py",
+      "id": "M12-ingestion-no-dedupe",
+      "status": "KILLED",
+      "tests": [
+        "test_ingestion.py"
+      ]
+    },
+    {
+      "file": "emr_platform/ingestion.py",
+      "id": "M13-critical-alert-not-persisted",
+      "status": "KILLED",
+      "tests": [
+        "test_ingestion.py"
+      ]
+    },
+    {
+      "file": "emr_platform/ingestion.py",
+      "id": "M14-deferred-keys-hidden",
+      "status": "KILLED",
+      "tests": [
+        "test_ingestion.py"
+      ]
+    },
+    {
+      "file": "emr_platform/ingestion.py",
+      "id": "M15-ingestion-no-cache-invalidate",
+      "status": "KILLED",
+      "tests": [
+        "test_cache.py"
+      ]
+    },
+    {
+      "file": "emr_platform/cds.py",
+      "id": "M16-potassium-threshold-raised",
+      "status": "KILLED",
+      "tests": [
+        "test_cds_queue.py",
+        "test_ingestion.py"
+      ]
+    },
+    {
+      "file": "emr_platform/cds.py",
+      "id": "M17-potassium-low-threshold-lowered",
+      "status": "KILLED",
+      "tests": [
+        "test_cds_queue.py"
+      ]
+    },
+    {
+      "file": "emr_platform/cds.py",
+      "id": "M18-interaction-severity-downgraded",
+      "status": "KILLED",
+      "tests": [
+        "test_cds_queue.py"
+      ]
+    },
+    {
+      "file": "emr_platform/cds.py",
+      "id": "M19-critical-comparison-inverted",
+      "status": "KILLED",
+      "tests": [
+        "test_cds_queue.py",
+        "test_ingestion.py"
+      ]
+    },
+    {
+      "file": "emr_platform/cds.py",
+      "id": "M20-severity-rank-flattened",
+      "status": "KILLED",
+      "tests": [
+        "test_cds_queue.py"
+      ]
+    },
+    {
+      "file": "emr_platform/queueing.py",
+      "id": "M21-queue-priority-inverted",
+      "status": "KILLED",
+      "tests": [
+        "test_cds_queue.py"
+      ]
+    },
+    {
+      "file": "emr_platform/queueing.py",
+      "id": "M22-queue-lifo-within-class",
+      "status": "KILLED",
+      "tests": [
+        "test_cds_queue.py"
+      ]
+    },
+    {
+      "file": "emr_platform/queueing.py",
+      "id": "M23-critical-priority-demoted",
+      "status": "KILLED",
+      "tests": [
+        "test_cds_queue.py"
+      ]
+    },
+    {
+      "file": "emr_platform/capacity.py",
+      "id": "M24-analytics-never-shed",
+      "status": "KILLED",
+      "tests": [
+        "test_capacity_shedding.py"
+      ]
+    },
+    {
+      "file": "emr_platform/capacity.py",
+      "id": "M25-critical-shed-under-load",
+      "status": "KILLED",
+      "tests": [
+        "test_capacity_shedding.py"
+      ]
+    },
+    {
+      "file": "emr_platform/capacity.py",
+      "id": "M26-admission-rate-limit-raised",
+      "status": "KILLED",
+      "tests": [
+        "test_capacity_shedding.py"
+      ]
+    },
+    {
+      "file": "emr_platform/capacity.py",
+      "id": "M27-urgent-bypass-removed",
+      "status": "KILLED",
+      "tests": [
+        "test_capacity_shedding.py"
+      ]
+    },
+    {
+      "file": "emr_platform/capacity.py",
+      "id": "M28-bed-not-occupied-on-admit",
+      "status": "KILLED",
+      "tests": [
+        "test_capacity_shedding.py"
+      ]
+    },
+    {
+      "file": "emr_platform/analytics.py",
+      "id": "M29-census-capacity-inflated",
+      "status": "KILLED",
+      "tests": [
+        "test_analytics_service.py"
+      ]
+    },
+    {
+      "file": "emr_platform/analytics.py",
+      "id": "M30-lab-volume-count-inflated",
+      "status": "KILLED",
+      "tests": [
+        "test_analytics_service.py"
+      ]
+    },
+    {
+      "file": "emr_platform/service.py",
+      "id": "M31-summary-active-drugs-hidden",
+      "status": "KILLED",
+      "tests": [
+        "test_cache.py"
+      ]
+    },
+    {
+      "file": "emr_platform/service.py",
+      "id": "M32-order-no-cache-invalidate",
+      "status": "KILLED",
+      "tests": [
+        "test_cache.py"
+      ]
+    },
+    {
+      "file": "emr_platform/service.py",
+      "id": "M33-critical-checked-as-analytics",
+      "status": "KILLED",
+      "tests": [
+        "test_capacity_shedding.py",
+        "test_api_cli.py"
+      ]
+    },
+    {
+      "file": "emr_platform/service.py",
+      "id": "M34-bulk-report-not-shed",
+      "status": "KILLED",
+      "tests": [
+        "test_capacity_shedding.py"
+      ]
+    },
+    {
+      "file": "emr_platform/models.py",
+      "id": "M35-unknown-lab-code-accepted",
+      "status": "KILLED",
+      "tests": [
+        "test_ingestion.py"
+      ]
+    },
+    {
+      "file": "emr_platform/config.py",
+      "id": "M36-ingestion-capacity-inflated",
+      "status": "KILLED",
+      "tests": [
+        "test_ingestion.py"
+      ]
+    },
+    {
+      "file": "emr_platform/store.py",
+      "id": "M37-existing-keys-lookup-empty",
+      "status": "KILLED",
+      "tests": [
+        "test_ingestion.py"
+      ]
+    },
+    {
+      "file": "emr_platform/service.py",
+      "id": "M38-summary-critical-count-zeroed",
+      "status": "KILLED",
+      "tests": [
+        "test_cache.py"
+      ]
+    }
+  ]
+}

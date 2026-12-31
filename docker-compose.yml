@@ -1,0 +1,90 @@
+services:
+  postgres:
+    image: postgres:16.4-alpine
+    environment:
+      POSTGRES_USER: emr
+      POSTGRES_PASSWORD: emr
+      POSTGRES_DB: emr
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U emr -d emr"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks: [emr-net]
+
+  redis:
+    image: redis:7.2-alpine
+    command: ["redis-server", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks: [emr-net]
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://emr:emr@postgres:5432/emr
+      REDIS_URL: redis://redis:6379/0
+      REQUIRE_LIVE_INFRA: "1"
+      API_HOST: 0.0.0.0
+      API_PORT: "8765"
+    volumes:
+      - ./emr_platform:/app/emr_platform:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [emr-net]
+
+  solve:
+    build: .
+    profiles: ["solve"]
+    environment:
+      DATABASE_URL: postgresql://emr:emr@postgres:5432/emr
+      REDIS_URL: redis://redis:6379/0
+      REQUIRE_LIVE_INFRA: "1"
+    volumes:
+      - .:/workspace
+    working_dir: /workspace
+    command: ["sh", "-c", "sh solution/solve.sh && python3 -m emr_platform.cli migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [emr-net]
+
+  verify:
+    build: .
+    profiles: ["verify"]
+    environment:
+      DATABASE_URL: postgresql://emr:emr@postgres:5432/emr
+      REDIS_URL: redis://redis:6379/0
+      API_BASE_URL: http://api:8765
+      REQUIRE_LIVE_INFRA: "1"
+    volumes:
+      - .:/workspace:ro
+    working_dir: /workspace
+    command: ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_started
+    networks: [emr-net]
+
+networks:
+  emr-net:
+    driver: bridge
+    internal: true
+
+volumes:
+  pgdata:

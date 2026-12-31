@@ -1,0 +1,597 @@
+diff --git a/db/migrations/001_covering_indexes.sql b/db/migrations/001_covering_indexes.sql
+new file mode 100644
+index 0000000..6b14dfb
+--- /dev/null
++++ b/db/migrations/001_covering_indexes.sql
+@@ -0,0 +1,9 @@
++-- Alternative migration: covering patient+time indexes for timeline pages.
++CREATE INDEX IF NOT EXISTS cov_lab_timeline
++    ON lab_observations(patient_id, observed_at DESC, id DESC, code, value, critical);
++CREATE INDEX IF NOT EXISTS cov_encounter_timeline
++    ON encounters(patient_id, admitted_at DESC, id DESC, ward_id, kind, acuity);
++CREATE INDEX IF NOT EXISTS cov_order_timeline
++    ON medication_orders(patient_id, ordered_at DESC, id DESC, drug_code, status);
++CREATE INDEX IF NOT EXISTS cov_alert_patient
++    ON alerts(patient_id, created_at DESC, id DESC, severity, acknowledged);
+diff --git a/emr_platform/analytics.py b/emr_platform/analytics.py
+index 28c9d62..ade596b 100644
+--- a/emr_platform/analytics.py
++++ b/emr_platform/analytics.py
+@@ -1,9 +1,4 @@
+-"""Bulk analytics reports.
+-
+-Starter behaviour: per-ward and per-code Python loops issuing a query for
+-every slice, then aggregating rows in memory. Fine on a demo dataset,
+-a full-scan storm at hospital scale.
+-"""
++"""Bulk analytics reports via single-pass aggregate queries."""
+ from __future__ import annotations
+ 
+ from .metrics import Metrics, Timer
+@@ -18,24 +13,26 @@ class AnalyticsService:
+ 
+     def ward_census(self) -> dict:
+         with Timer(self.metrics, "analytics_latency"):
+-            wards = self.store.query("SELECT * FROM wards ORDER BY id")
+-            census = []
+-            for ward in wards:
+-                beds = self.store.query(
+-                    "SELECT * FROM beds WHERE ward_id = ?", (ward["id"],)
+-                )
+-                encounters = self.store.query(
+-                    "SELECT * FROM encounters WHERE ward_id = ?", (ward["id"],)
+-                )
+-                occupied = sum(1 for bed in beds if bed["occupied_by"])
+-                census.append({
+-                    "ward_id": ward["id"],
+-                    "capacity": ward["capacity"],
+-                    "beds_occupied": occupied,
+-                    "beds_free": len(beds) - occupied,
+-                    "encounters_total": len(encounters),
+-                    "icu_encounters": sum(1 for e in encounters if e["kind"] == "icu"),
+-                })
++            rows = self.store.query(
++                "SELECT w.id AS ward_id, w.capacity AS capacity, "
++                "(SELECT COUNT(*) FROM beds b WHERE b.ward_id = w.id) "
++                "AS beds_total, "
++                "(SELECT COUNT(*) FROM beds b WHERE b.ward_id = w.id "
++                "AND b.occupied_by IS NOT NULL) AS beds_occupied, "
++                "(SELECT COUNT(*) FROM encounters e WHERE e.ward_id = w.id) "
++                "AS encounters_total, "
++                "(SELECT COUNT(*) FROM encounters e WHERE e.ward_id = w.id "
++                "AND e.kind = 'icu') AS icu_encounters "
++                "FROM wards w ORDER BY w.id"
++            )
++            census = [{
++                "ward_id": row["ward_id"],
++                "capacity": row["capacity"],
++                "beds_occupied": int(row["beds_occupied"]),
++                "beds_free": int(row["beds_total"]) - int(row["beds_occupied"]),
++                "encounters_total": int(row["encounters_total"]),
++                "icu_encounters": int(row["icu_encounters"]),
++            } for row in rows]
+             self.metrics.incr("analytics_reports")
+             return {"wards": census,
+                     "total_occupied": sum(c["beds_occupied"] for c in census),
+@@ -43,18 +40,20 @@ class AnalyticsService:
+ 
+     def lab_volume_by_code(self) -> dict:
+         with Timer(self.metrics, "analytics_latency"):
++            rows = self.store.query(
++                "SELECT code, COUNT(*) AS n, "
++                "SUM(CASE WHEN critical = 1 THEN 1 ELSE 0 END) AS critical_n, "
++                "SUM(value) AS total_value FROM lab_observations "
++                "GROUP BY code ORDER BY code"
++            )
+             volumes = {}
+-            for code in sorted(LAB_UNITS):
+-                rows = self.store.query(
+-                    "SELECT value, critical FROM lab_observations WHERE code = ?",
+-                    (code,),
+-                )
+-                if rows:
+-                    volumes[code] = {
+-                        "count": len(rows),
+-                        "critical": sum(1 for r in rows if r["critical"]),
++            for row in rows:
++                if row["code"] in LAB_UNITS and int(row["n"]):
++                    volumes[row["code"]] = {
++                        "count": int(row["n"]),
++                        "critical": int(row["critical_n"] or 0),
+                         "mean_value": round(
+-                            sum(r["value"] for r in rows) / len(rows), 3),
++                            float(row["total_value"]) / int(row["n"]), 3),
+                     }
+             self.metrics.incr("analytics_reports")
+             return {"by_code": volumes,
+diff --git a/emr_platform/cache.py b/emr_platform/cache.py
+index 777c4a8..e75bf09 100644
+--- a/emr_platform/cache.py
++++ b/emr_platform/cache.py
+@@ -1,9 +1,9 @@
+-"""Patient clinical-summary cache.
++"""Patient clinical-summary cache with versioned keys and striped locks.
+ 
+-Starter behaviour: check-then-compute with no coordination, so a burst of
+-concurrent readers on a cold key all recompute the summary (cache stampede),
+-and invalidation deletes a legacy key prefix that reads no longer use, so a
+-fresh lab or order leaves a stale summary behind (invalidation drift).
++Each patient has a version counter in the backend; the summary key embeds
++the version, so invalidation is a single atomic increment and stale
++versions simply expire. A fixed set of striped locks coordinates cold
++readers of the same patient without a lock per patient.
+ """
+ from __future__ import annotations
+ 
+@@ -105,13 +105,23 @@ class SummaryCache:
+     KEY_PREFIX = "summary:v2:"
+     LEGACY_PREFIX = "summary:v1:"
+ 
++    STRIPES = 32
++
+     def __init__(self, backend, metrics: Metrics, ttl_seconds: int = 120):
+         self.backend = backend
+         self.metrics = metrics
+         self.ttl_seconds = ttl_seconds
++        self._stripes = [threading.Lock() for _ in range(self.STRIPES)]
++
++    def _stripe_for(self, patient_id: str) -> threading.Lock:
++        return self._stripes[hash(patient_id) % self.STRIPES]
++
++    def _version(self, patient_id: str) -> int:
++        raw = self.backend.get(f"summary:ver:{patient_id}")
++        return int(raw) if raw is not None else 0
+ 
+     def key_for(self, patient_id: str) -> str:
+-        return f"{self.KEY_PREFIX}{patient_id}"
++        return f"{self.KEY_PREFIX}{patient_id}:v{self._version(patient_id)}"
+ 
+     def get_cached(self, patient_id: str) -> dict | None:
+         raw = self.backend.get(self.key_for(patient_id))
+@@ -129,14 +139,19 @@ class SummaryCache:
+         cached = self.get_cached(patient_id)
+         if cached is not None:
+             return cached
+-        self.metrics.incr("cache_recomputations")
+-        summary = compute(patient_id)
+-        self.put(patient_id, summary)
+-        return summary
++        with self._stripe_for(patient_id):
++            cached = self.get_cached(patient_id)
++            if cached is not None:
++                self.metrics.incr("cache_singleflight_waits")
++                return cached
++            self.metrics.incr("cache_recomputations")
++            summary = compute(patient_id)
++            self.put(patient_id, summary)
++            return summary
+ 
+     def invalidate(self, patient_id: str) -> None:
+-        # Starter bug: deletes the legacy v1 key while reads use v2.
+-        self.backend.delete(f"{self.LEGACY_PREFIX}{patient_id}")
++        with self._stripe_for(patient_id):
++            self.backend.incr(f"summary:ver:{patient_id}")
+         self.metrics.incr("cache_invalidations")
+ 
+     def write_through(self, patient_id: str, summary: dict) -> None:
+diff --git a/emr_platform/capacity.py b/emr_platform/capacity.py
+index 262b4ad..b523439 100644
+--- a/emr_platform/capacity.py
++++ b/emr_platform/capacity.py
+@@ -1,8 +1,8 @@
+ """Ward bed capacity, admission control and load shedding.
+ 
+-Starter behaviour: admissions are accepted as fast as callers arrive until
+-beds physically run out, and under overload nothing is shed at all, so bulk
+-analytics competes head-on with critical alert traffic.
++Admissions draw from a token bucket (urgent admissions bypass), and each
++work class has a load budget: analytics exhausts first, critical work has
++an unbounded budget and is never shed.
+ """
+ from __future__ import annotations
+ 
+@@ -11,7 +11,7 @@ import time
+ import uuid
+ 
+ from .config import Settings
+-from .errors import CapacityError, LoadShedError, NotFoundError
++from .errors import BackpressureError, CapacityError, LoadShedError, NotFoundError
+ from .metrics import Metrics
+ from .store import Store
+ 
+@@ -27,9 +27,14 @@ class LoadShedder:
+         if work_class not in WORK_CLASSES:
+             raise ValueError(f"unknown work class {work_class}")
+         current = self.metrics.current_load() if load is None else load
+-        # Starter: no shedding policy at all; everything is admitted.
+         self.metrics.incr(f"shed_decisions_{work_class}")
+-        return True
++        budgets = {
++            "critical": None,
++            "normal": self.settings.normal_shed_load,
++            "analytics": self.settings.analytics_shed_load,
++        }
++        budget = budgets[work_class]
++        return budget is None or current < budget
+ 
+     def check(self, work_class: str, load: int | None = None) -> None:
+         current = self.metrics.current_load() if load is None else load
+@@ -47,8 +52,10 @@ class CapacityService:
+         self.metrics = metrics
+         self.settings = settings
+         self.shedder = LoadShedder(metrics, settings)
+-        self._lock = threading.Lock()
++        self._lock = threading.RLock()
+         self._admission_times: list[float] = []
++        self._tokens = float(settings.admission_rate_per_minute)
++        self._tokens_updated = time.monotonic()
+ 
+     def ward_status(self, ward_id: str) -> dict:
+         ward = self.store.query_one("SELECT * FROM wards WHERE id = ?", (ward_id,))
+@@ -84,6 +91,13 @@ class CapacityService:
+             patient = self.store.get_patient(patient_id)
+             if patient is None:
+                 raise NotFoundError(f"patient {patient_id} not found")
++            if not urgent and not self._take_admission_token():
++                self.metrics.incr("admissions_rate_limited")
++                raise BackpressureError(
++                    "admission token bucket empty; retry shortly",
++                    retry_after_seconds=10,
++                    details={"ward_id": ward_id},
++                )
+             status = self.ward_status(ward_id)
+             bed = self._free_bed(ward_id)
+             if bed is None:
+@@ -136,6 +150,18 @@ class CapacityService:
+             return {"patient_id": patient_id, "bed_id": row["bed_id"],
+                     "ward_id": row["ward_id"], "status": "discharged"}
+ 
++    def _take_admission_token(self) -> bool:
++        now = time.monotonic()
++        refill = (now - self._tokens_updated) * (
++            self.settings.admission_rate_per_minute / 60.0)
++        self._tokens = min(float(self.settings.admission_rate_per_minute),
++                           self._tokens + refill)
++        self._tokens_updated = now
++        if self._tokens < 1.0:
++            return False
++        self._tokens -= 1.0
++        return True
++
+     def recent_admission_count(self, window_seconds: float = 60.0) -> int:
+         cutoff = time.monotonic() - window_seconds
+         with self._lock:
+diff --git a/emr_platform/ingestion.py b/emr_platform/ingestion.py
+index af68644..9c6a99f 100644
+--- a/emr_platform/ingestion.py
++++ b/emr_platform/ingestion.py
+@@ -1,13 +1,12 @@
+-"""Batch lab ingestion.
++"""Batch lab ingestion, alternative strategy.
+ 
+-Starter behaviour: one global lock held for the whole batch, one INSERT and
+-one COMMIT per row, no bound on how much work a caller can pile up, and a
+-duplicate idempotency key re-fires its critical-value alert. Under a burst
+-from the lab analyser fleet this serialises every other writer.
++Admission is a hard slice at the configured capacity (the remainder is
++deferred back by key), and admitted labs are written in smaller 25-row
++transactions with per-chunk deduplication lookups. Critical alerts are
++persisted inside the same transaction as their lab, exactly once.
+ """
+ from __future__ import annotations
+ 
+-import threading
+ from dataclasses import dataclass, field
+ 
+ from .cache import SummaryCache
+@@ -54,7 +53,6 @@ class LabIngestionService:
+         self.metrics = metrics
+         self.settings = settings
+         self.staging = BoundedIngestionQueue(metrics, settings.ingestion_queue_capacity)
+-        self._global_lock = threading.Lock()
+ 
+     def _parse(self, payloads: list[dict]) -> list[LabObservation]:
+         if not isinstance(payloads, list):
+@@ -67,46 +65,54 @@ class LabIngestionService:
+             labs.append(lab)
+         return labs
+ 
++    CHUNK_SIZE = 25
++
+     def ingest_batch(self, payloads: list[dict]) -> IngestResult:
+         labs = self._parse(payloads)
+         result = IngestResult()
+         commits_before = self.metrics.counter("db_commits")
++        capacity = self.settings.ingestion_queue_capacity
++        admitted, deferred = labs[:capacity], labs[capacity:]
++        result.deferred = len(deferred)
++        result.deferred_keys = [lab.idempotency_key or lab.id for lab in deferred]
++        if deferred:
++            self.metrics.incr("ingestion_deferred", len(deferred))
++            self.metrics.incr("ingestion_backpressure_rejections", len(deferred))
+         affected: set[str] = set()
++        seen: set[str] = set()
+         with Timer(self.metrics, "ingestion_latency"):
+-            with self._global_lock:
+-                for lab in labs:
+-                    if lab.idempotency_key:
+-                        existing = self.store.existing_lab_keys([lab.idempotency_key])
+-                        if existing:
++            for offset in range(0, len(admitted), self.CHUNK_SIZE):
++                chunk = admitted[offset:offset + self.CHUNK_SIZE]
++                keys = [lab.idempotency_key for lab in chunk if lab.idempotency_key]
++                existing = self.store.existing_lab_keys(keys)
++                alerts = []
++                written = 0
++                with self.store.transaction():
++                    for lab in chunk:
++                        key = lab.idempotency_key
++                        if key and (key in existing or key in seen):
+                             result.duplicates += 1
+                             self.metrics.incr("ingestion_duplicates")
+-                            # Starter bug: the alert path runs again for a
+-                            # duplicate, relying on dedupe downstream.
+-                            alert = self.cds.evaluate_lab(lab)
+-                            if alert is not None:
+-                                self.cds.persist_alert(alert)
+-                                self.store.commit()
+                             continue
+-                    try:
++                        if key:
++                            seen.add(key)
+                         self.store.insert_lab(lab)
+-                    except Exception:
+-                        self.store.rollback()
+-                        result.duplicates += 1
+-                        continue
+-                    alert = self.cds.evaluate_lab(lab)
+-                    if alert is not None:
+-                        result.critical_labs += 1
+-                        if self.cds.persist_alert(alert):
+-                            result.alerts_created += 1
+-                        self.work_queue.enqueue(
+-                            "critical_alert",
+-                            {"alert_id": alert.id, "patient_id": lab.patient_id,
+-                             "message": alert.message},
+-                        )
+-                    self.store.commit()
+-                    result.accepted += 1
+-                    affected.add(lab.patient_id)
+-                    self.metrics.incr("labs_ingested")
++                        written += 1
++                        alert = self.cds.evaluate_lab(lab)
++                        if alert is not None:
++                            result.critical_labs += 1
++                            if self.cds.persist_alert(alert):
++                                result.alerts_created += 1
++                                alerts.append(alert)
++                        affected.add(lab.patient_id)
++                for alert in alerts:
++                    self.work_queue.enqueue(
++                        "critical_alert",
++                        {"alert_id": alert.id, "patient_id": alert.patient_id,
++                         "message": alert.message},
++                    )
++                result.accepted += written
++                self.metrics.incr("labs_ingested", written)
+         for patient_id in sorted(affected):
+             self.cache.invalidate(patient_id)
+         result.affected_patients = sorted(affected)
+diff --git a/emr_platform/queueing.py b/emr_platform/queueing.py
+index ffcb249..4798488 100644
+--- a/emr_platform/queueing.py
++++ b/emr_platform/queueing.py
+@@ -1,8 +1,8 @@
+ """Work queue for CDS alerts and bulk reports.
+ 
+-Starter behaviour: one shared FIFO queue. A critical-value alert enqueued
+-behind fifty bulk reports waits behind all fifty, which breaches the alert
+-latency SLA under exactly the load that produces critical values.
++Four FIFO buckets, one per priority tier, drained highest tier first:
++O(1) enqueue/dequeue and strict class ordering with FIFO fairness inside
++each tier.
+ """
+ from __future__ import annotations
+ 
+@@ -42,16 +42,33 @@ class WorkItem:
+         return self.priority >= PRIORITY_CRITICAL
+ 
+ 
++TIERS = (PRIORITY_CRITICAL, PRIORITY_HIGH, PRIORITY_NORMAL, PRIORITY_LOW)
++
++
++def _tier_for(priority: int) -> int:
++    for tier in TIERS:
++        if priority >= tier:
++            return tier
++    return PRIORITY_LOW
++
++
+ class WorkQueue:
+-    """Single FIFO queue shared by every work class (starter design)."""
++    """Bucketed priority queue: one FIFO deque per priority tier."""
+ 
+     def __init__(self, metrics: Metrics, capacity: int = 1000):
+         self.metrics = metrics
+         self.capacity = capacity
+-        self._items: deque[WorkItem] = deque()
++        self._buckets: dict[int, deque[WorkItem]] = {t: deque() for t in TIERS}
+         self._lock = threading.Lock()
+         self._sequence = 0
+ 
++    @property
++    def _items(self):
++        merged = []
++        for tier in TIERS:
++            merged.extend(self._buckets[tier])
++        return merged
++
+     def enqueue(self, kind: str, payload: dict, priority: int | None = None) -> WorkItem:
+         with self._lock:
+             if len(self._items) >= self.capacity and kind != "critical_alert":
+@@ -65,16 +82,20 @@ class WorkQueue:
+                 if priority is None else priority,
+                 sequence=self._sequence,
+             )
+-            self._items.append(item)
++            self._buckets[_tier_for(item.priority)].append(item)
+             self.metrics.incr("queue_enqueued")
+             self.metrics.incr(f"queue_enqueued_{kind}")
+             return item
+ 
+     def dequeue(self) -> WorkItem | None:
+         with self._lock:
+-            if not self._items:
++            item = None
++            for tier in TIERS:
++                if self._buckets[tier]:
++                    item = self._buckets[tier].popleft()
++                    break
++            if item is None:
+                 return None
+-            item = self._items.popleft()
+             wait_ms = (time.monotonic() - item.enqueued_at) * 1000.0
+             self.metrics.observe(f"queue_wait_{item.kind}", wait_ms)
+             self.metrics.incr("queue_dequeued")
+@@ -82,7 +103,10 @@ class WorkQueue:
+ 
+     def peek(self) -> WorkItem | None:
+         with self._lock:
+-            return self._items[0] if self._items else None
++            for tier in TIERS:
++                if self._buckets[tier]:
++                    return self._buckets[tier][0]
++            return None
+ 
+     def depth(self) -> int:
+         with self._lock:
+@@ -107,8 +131,9 @@ class WorkQueue:
+ 
+     def clear(self) -> int:
+         with self._lock:
+-            count = len(self._items)
+-            self._items.clear()
++            count = sum(len(bucket) for bucket in self._buckets.values())
++            for bucket in self._buckets.values():
++                bucket.clear()
+             return count
+ 
+ 
+diff --git a/emr_platform/store.py b/emr_platform/store.py
+index 1ad2dc2..e1db9f0 100644
+--- a/emr_platform/store.py
++++ b/emr_platform/store.py
+@@ -47,14 +47,22 @@ SQLITE_SCHEMA = [
+         status TEXT NOT NULL DEFAULT 'admitted')""",
+ ]
+ 
+-# Starter indexes: single-column only. Longitudinal timeline reads filter by
+-# patient and sort by time, so none of these serve that access path.
++# Covering composite indexes: patient + time + the columns the timeline and
++# summary reads actually project, so pages are served from the index.
+ STARTER_INDEXES = [
+     "CREATE INDEX IF NOT EXISTS idx_lab_code ON lab_observations(code)",
+     "CREATE INDEX IF NOT EXISTS idx_order_drug ON medication_orders(drug_code)",
+     "CREATE INDEX IF NOT EXISTS idx_encounter_ward ON encounters(ward_id)",
+     "CREATE INDEX IF NOT EXISTS idx_bed_ward ON beds(ward_id)",
+     "CREATE INDEX IF NOT EXISTS idx_alert_severity ON alerts(severity)",
++    "CREATE INDEX IF NOT EXISTS cov_lab_timeline "
++    "ON lab_observations(patient_id, observed_at DESC, id DESC, code, value, critical)",
++    "CREATE INDEX IF NOT EXISTS cov_encounter_timeline "
++    "ON encounters(patient_id, admitted_at DESC, id DESC, ward_id, kind, acuity)",
++    "CREATE INDEX IF NOT EXISTS cov_order_timeline "
++    "ON medication_orders(patient_id, ordered_at DESC, id DESC, drug_code, status)",
++    "CREATE INDEX IF NOT EXISTS cov_alert_patient "
++    "ON alerts(patient_id, created_at DESC, id DESC, severity, acknowledged)",
+ ]
+ 
+ 
+diff --git a/emr_platform/timeline.py b/emr_platform/timeline.py
+index 2ab9be9..171b440 100644
+--- a/emr_platform/timeline.py
++++ b/emr_platform/timeline.py
+@@ -1,9 +1,8 @@
+-"""Longitudinal patient timeline.
++"""Longitudinal patient timeline via three bounded keyset queries.
+ 
+-Starter behaviour: load every encounter, then issue two extra queries per
+-encounter for its labs and orders (classic N+1 amplification), merge and
+-sort in Python, and page by offset. Correct results, ruinous query count
+-for a patient with a long history.
++Each source table is read with its own (patient_id, ts, id) keyset cursor
++and a limit of page_size + 1, then merged. Query count is constant (four)
++and no source is ever scanned beyond one page.
+ """
+ from __future__ import annotations
+ 
+@@ -75,36 +74,52 @@ class TimelineService:
+     def get_timeline(self, patient_id: str, limit: int | None = None,
+                      cursor: str | None = None) -> dict:
+         page_size = self._clamp_limit(limit)
+-        offset = 0
++        cursor_ts = None
++        cursor_id = None
+         if cursor:
+             payload = decode_cursor(cursor)
+-            offset = payload.get("offset")
+-            if not isinstance(offset, int) or offset < 0:
++            cursor_ts = payload.get("ts")
++            cursor_id = payload.get("id")
++            if not isinstance(cursor_ts, int) or not isinstance(cursor_id, str):
+                 raise ValidationError("invalid timeline cursor")
+         with Timer(self.metrics, "timeline_latency"):
+             patient = self.store.get_patient(patient_id)
+             if patient is None:
+                 raise NotFoundError(f"patient {patient_id} not found")
+-            entries: list[dict] = []
+-            for encounter in self.store.encounters_for_patient(patient_id):
+-                entries.append(encounter_entry(encounter))
+-                for lab in self.store.labs_for_encounter(encounter["id"]):
+-                    entries.append(lab_entry(lab))
+-                for order in self.store.orders_for_encounter(encounter["id"]):
+-                    entries.append(order_entry(order))
+-            entries.sort(key=lambda e: (e["ts"], e["id"]), reverse=True)
+-            page = entries[offset:offset + page_size]
+-            next_offset = offset + page_size
+-            next_cursor = (
+-                encode_cursor({"offset": next_offset})
+-                if next_offset < len(entries) else None
+-            )
++            sources = [
++                ("encounters", "admitted_at", encounter_entry),
++                ("lab_observations", "observed_at", lab_entry),
++                ("medication_orders", "ordered_at", order_entry),
++            ]
++            candidates: list[dict] = []
++            for table, ts_column, builder in sources:
++                if cursor_ts is None:
++                    rows = self.store.query(
++                        f"SELECT * FROM {table} WHERE patient_id = ? "
++                        f"ORDER BY {ts_column} DESC, id DESC LIMIT ?",
++                        (patient_id, page_size + 1),
++                    )
++                else:
++                    rows = self.store.query(
++                        f"SELECT * FROM {table} WHERE patient_id = ? "
++                        f"AND ({ts_column} < ? OR ({ts_column} = ? AND id < ?)) "
++                        f"ORDER BY {ts_column} DESC, id DESC LIMIT ?",
++                        (patient_id, cursor_ts, cursor_ts, cursor_id,
++                         page_size + 1),
++                    )
++                candidates.extend(builder(row) for row in rows)
++            candidates.sort(key=lambda e: (e["ts"], e["id"]), reverse=True)
++            page = candidates[:page_size]
++            next_cursor = None
++            if len(candidates) > page_size and page:
++                last = page[-1]
++                next_cursor = encode_cursor({"ts": last["ts"], "id": last["id"]})
+             self.metrics.incr("timeline_requests")
+             return {
+                 "patient_id": patient_id,
+                 "entries": page,
+                 "next_cursor": next_cursor,
+-                "total_known": len(entries),
++                "total_known": None,
+             }
+ 
+     def timeline_kinds(self, patient_id: str) -> dict:

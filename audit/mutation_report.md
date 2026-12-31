@@ -1,0 +1,44 @@
+# Mutation Report
+
+Mutants: 38  Killed: 38  Kill rate: 100.0%
+
+| Mutant | File | Status |
+| --- | --- | --- |
+| M01-skip-composite-indexes | emr_platform/store.py | KILLED |
+| M02-timeline-no-lookahead | emr_platform/timeline.py | KILLED |
+| M03-timeline-oldest-first | emr_platform/timeline.py | KILLED |
+| M04-keyset-direction-flipped | emr_platform/timeline.py | KILLED |
+| M05-timeline-limit-unclamped | emr_platform/timeline.py | KILLED |
+| M06-cache-invalidate-wrong-key | emr_platform/cache.py | KILLED |
+| M07-singleflight-lock-per-caller | emr_platform/cache.py | KILLED |
+| M08-cache-stores-empty-summary | emr_platform/cache.py | KILLED |
+| M09-cache-never-hits | emr_platform/cache.py | KILLED |
+| M10-ingestion-unbounded | emr_platform/ingestion.py | KILLED |
+| M11-ingestion-commit-per-row | emr_platform/ingestion.py | KILLED |
+| M12-ingestion-no-dedupe | emr_platform/ingestion.py | KILLED |
+| M13-critical-alert-not-persisted | emr_platform/ingestion.py | KILLED |
+| M14-deferred-keys-hidden | emr_platform/ingestion.py | KILLED |
+| M15-ingestion-no-cache-invalidate | emr_platform/ingestion.py | KILLED |
+| M16-potassium-threshold-raised | emr_platform/cds.py | KILLED |
+| M17-potassium-low-threshold-lowered | emr_platform/cds.py | KILLED |
+| M18-interaction-severity-downgraded | emr_platform/cds.py | KILLED |
+| M19-critical-comparison-inverted | emr_platform/cds.py | KILLED |
+| M20-severity-rank-flattened | emr_platform/cds.py | KILLED |
+| M21-queue-priority-inverted | emr_platform/queueing.py | KILLED |
+| M22-queue-lifo-within-class | emr_platform/queueing.py | KILLED |
+| M23-critical-priority-demoted | emr_platform/queueing.py | KILLED |
+| M24-analytics-never-shed | emr_platform/capacity.py | KILLED |
+| M25-critical-shed-under-load | emr_platform/capacity.py | KILLED |
+| M26-admission-rate-limit-raised | emr_platform/capacity.py | KILLED |
+| M27-urgent-bypass-removed | emr_platform/capacity.py | KILLED |
+| M28-bed-not-occupied-on-admit | emr_platform/capacity.py | KILLED |
+| M29-census-capacity-inflated | emr_platform/analytics.py | KILLED |
+| M30-lab-volume-count-inflated | emr_platform/analytics.py | KILLED |
+| M31-summary-active-drugs-hidden | emr_platform/service.py | KILLED |
+| M32-order-no-cache-invalidate | emr_platform/service.py | KILLED |
+| M33-critical-checked-as-analytics | emr_platform/service.py | KILLED |
+| M34-bulk-report-not-shed | emr_platform/service.py | KILLED |
+| M35-unknown-lab-code-accepted | emr_platform/models.py | KILLED |
+| M36-ingestion-capacity-inflated | emr_platform/config.py | KILLED |
+| M37-existing-keys-lookup-empty | emr_platform/store.py | KILLED |
+| M38-summary-critical-count-zeroed | emr_platform/service.py | KILLED |

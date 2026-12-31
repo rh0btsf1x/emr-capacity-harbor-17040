@@ -1,0 +1,36 @@
+id: emr-capacity-harbor-17040
+title: "Medical EMR Performance & Capacity Engineering"
+category: B4
+difficulty: hard
+horizon: ultra-long
+domain: medical-emr
+data: synthetic-only
+language: python-3.12
+instruction: instruction.md
+environment:
+  dockerfile: Dockerfile
+  compose: docker-compose.yml
+  services: [postgres, redis, api, solve, verify]
+  network_internal: true
+  live_infra_env: REQUIRE_LIVE_INFRA=1
+verifier:
+  command: python3 -m unittest discover -s tests -v
+  live_command: docker compose --profile verify run --rm verify
+  expected_starter_result: fail
+  expected_solution_result: pass
+solution:
+  reference: solution/reference.patch
+  alternative: solution/alt_impl.patch
+  solve_script: solution/solve.sh
+milestones:
+  dag: milestones/DAG.json
+  checkpoints: checkpoints/
+audit:
+  verify_all: audit/verify_all.py
+  negative_controls: audit/run_negative_controls.py
+  mutants: audit/run_mutants.py
+resources:
+  cpus: 2
+  memory_mb: 4096
+  timeout_seconds: 7200
+tags: [performance, capacity, caching, backpressure, load-shedding, postgres, redis]
