@@ -6,7 +6,7 @@
       "status": "REJECTED",
       "verifier_returncode": 1,
       "verifier_tail": [
-        "Ran 69 tests in 1.393s",
+        "Ran 69 tests",
         "",
         "FAILED (failures=13)"
       ]
@@ -17,7 +17,7 @@
       "status": "REJECTED",
       "verifier_returncode": 1,
       "verifier_tail": [
-        "Ran 69 tests in 1.978s",
+        "Ran 69 tests",
         "",
         "FAILED (failures=5)"
       ]
@@ -28,7 +28,7 @@
       "status": "REJECTED",
       "verifier_returncode": 1,
       "verifier_tail": [
-        "Ran 69 tests in 1.998s",
+        "Ran 69 tests",
         "",
         "FAILED (failures=3, errors=4)"
       ]
@@ -39,7 +39,7 @@
       "status": "REJECTED",
       "verifier_returncode": 1,
       "verifier_tail": [
-        "Ran 69 tests in 2.012s",
+        "Ran 69 tests",
         "",
         "FAILED (failures=1, errors=2)"
       ]
