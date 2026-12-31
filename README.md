@@ -61,6 +61,37 @@ python3 audit/run_negative_controls.py # cheat variants must be rejected
 python3 audit/run_mutants.py           # mutation kill rate report
 ```
 
+
+## Verified Patch States & Reproducibility Matrix
+
+Measured on the host (cold multi-container Docker Compose:
+`postgres:16.4-alpine` + `redis:7.2-alpine` + live HTTP API,
+`REQUIRE_LIVE_INFRA=1`) and reproduced offline. Full evidence:
+`audit/live_compose_proof.txt`, `audit/model_trial_report.md`,
+`milestones/trace.jsonl`.
+
+| State | Command | Result |
+| --- | --- | --- |
+| nop (untouched starter) | `docker compose --profile verify run --rm verify` | exit 1 — Ran 69 tests, **FAILED (failures=21)**, 0 skipped |
+| `solution/reference.patch` | `sh solution/solve.sh` then verify profile | exit 0 — **69/69 OK**, 0 skipped |
+| `solution/alt_impl.patch` | `ALT=1 sh solution/solve.sh` then verify profile | exit 0 — **69/69 OK**, 0 skipped |
+| Negative controls (4 cheat variants) | `python3 audit/run_negative_controls.py` | **4/4 REJECTED** by the verifier |
+| Mutation suite (38 mutants) | `python3 audit/run_mutants.py` | **38/38 killed (100%)**, `audit/mutation_report.md` |
+| Live Compose proof | `audit/live_compose_proof.txt` | Postgres 16.4 + Redis 7.2 + HTTP API, **0 skipped** in every state |
+| Clean-room blind trial (4 turns, M1->M4) | `audit/model_trial_report.md`, `milestones/trace.jsonl` | **48/69 -> 53/69 -> 60/69 -> 69/69**, then live Compose **69/69**; **291,653 input / 163,525 output** API-metered tokens |
+| Blind model diff | `git apply --check audit/model_trial_diff.patch` | exit 0 on the untouched starter |
+
+Before/after SLA measurements (starter -> reference): longitudinal
+timeline **74 queries -> 2 queries** (constant, keyset pagination +
+Postgres composite index scan); summary-cache cold-read stampede
+**16 concurrent readers -> 1 recomputation** (singleflight, zero stale
+invalidation drift); batch lab ingestion **120 commits -> 3 chunk
+commits** (bounded deferral, idempotent deduplication); CDS work queue
+FIFO -> **4-tier strict priority with FIFO inside each tier**; ward
+admissions unbounded -> sliding-window rate limit with urgent bypass;
+overload shedding none -> class-aware shedding that sheds analytics
+while always preserving critical alerts.
+
 ## License
 
 MIT. See `LICENSE` and `LICENSE_AND_PROVENANCE.md`.
