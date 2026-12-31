@@ -35,6 +35,11 @@ services:
       API_PORT: "8765"
     volumes:
       - ./emr_platform:/app/emr_platform:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health', timeout=3)"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
     depends_on:
       postgres:
         condition: service_healthy
@@ -78,7 +83,7 @@ services:
       redis:
         condition: service_healthy
       api:
-        condition: service_started
+        condition: service_healthy
     networks: [emr-net]
 
 networks:

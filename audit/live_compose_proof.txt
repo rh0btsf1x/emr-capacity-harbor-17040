@@ -1,0 +1,20 @@
+# Host Multi-Container Live Docker Compose Verification Proof — Order #17040
+Generated: 2026-12-31T05:15:19Z
+Stack: postgres:16.4-alpine + redis:7.2-alpine + python:3.12.7-slim-bookworm (pg8000, redis-py, stdlib HTTP server)
+Network: internal emr-net bridge (REQUIRE_LIVE_INFRA=1, 0 skipped)
+
+1. Untouched Starter (nop):
+   Command: docker compose --profile verify run --rm verify
+   Result: exit 1 (Ran 69 tests in 7.919s, FAILED (failures=21)) — confirmed unpatched starter fails N+1 timeline, missing Postgres composite indexes, cache stampede, unbounded ingestion, and shedding checks.
+
+2. Reference Solution (solution/reference.patch):
+   Command: git apply solution/reference.patch && docker compose --profile verify build && docker compose up -d postgres redis api && docker compose --profile verify run --rm verify
+   Result: exit 0 (Ran 69 tests, OK, 0 skipped).
+
+3. Independent Alternative Solution (solution/alt_impl.patch):
+   Command: git apply solution/alt_impl.patch && docker compose --profile verify build && docker compose up -d postgres redis api && docker compose --profile verify run --rm verify
+   Result: exit 0 (Ran 69 tests in 5.289s, OK, 0 skipped).
+
+4. Physically Isolated Clean-Room Blind Model Diff (audit/model_trial_diff.patch):
+   Command: git apply audit/model_trial_diff.patch && docker compose --profile verify build && docker compose up -d postgres redis api && docker compose --profile verify run --rm verify
+   Result: exit 0; Ran 69 tests in 5.469s; OK (0 skipped).

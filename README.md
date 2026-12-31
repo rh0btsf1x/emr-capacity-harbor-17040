@@ -49,6 +49,12 @@ and audit material are mounted at run time, never baked into the image.
 
 ## Audit
 
+Host evidence from the cold Docker Compose audit and the physically
+isolated clean-room blind trial (48/69 -> 53/69 -> 60/69 -> 69/69, live
+Compose 69/69 with 0 skipped) is preserved in `audit/model_trial_report.md`,
+`audit/model_trial_log.jsonl`, `audit/model_trial_diff.patch`,
+`audit/live_compose_proof.txt` and `milestones/trace.jsonl`.
+
 ```sh
 python3 audit/verify_all.py            # full audit incl. mutants
 python3 audit/run_negative_controls.py # cheat variants must be rejected
